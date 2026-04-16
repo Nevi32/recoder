@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Audio Recorder</title>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&family=DM+Serif+Display&display=swap" rel="stylesheet"/>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --black: #0a0a0a;
+      --white: #f5f5f0;
+      --gray: #888;
+      --light-gray: #ddd;
+      --border: 1px solid #222;
+    }
+
+    body {
+      background: var(--black);
+      color: var(--white);
+      font-family: 'IBM Plex Mono', monospace;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    /* Subtle grain overlay */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 999;
+      opacity: 0.4;
+    }
+
+    .container {
+      width: 480px;
+      padding: 48px 40px;
+      border: var(--border);
+      position: relative;
+      background: #0f0f0f;
+    }
+
+    .container::before {
+      content: '';
+      position: absolute;
+      top: -1px; left: 20px; right: 20px;
+      height: 1px;
+      background: var(--white);
+      opacity: 0.15;
+    }
+
+    .title {
+      font-family: 'DM Serif Display', serif;
+      font-size: 28px;
+      font-weight: 400;
+      letter-spacing: -0.5px;
+      margin-bottom: 4px;
+    }
+
+    .subtitle {
+      font-size: 10px;
+      color: var(--gray);
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      margin-bottom: 40px;
+    }
+
+    /* Waveform canvas */
+    .waveform-wrap {
+      border: var(--border);
+      background: #080808;
+      height: 100px;
+      position: relative;
+      margin-bottom: 28px;
+      overflow: hidden;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .waveform-label {
+      position: absolute;
+      top: 8px; left: 10px;
+      font-size: 9px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--gray);
+    }
+
+    /* Status + timer */
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 32px;
+    }
+
+    .status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--gray);
+    }
+
+    .dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: #333;
+      transition: background 0.3s;
+    }
+
+    .dot.active {
+      background: var(--white);
+      animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    .dot.paused {
+      background: var(--gray);
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.2; }
+    }
+
+    .timer {
+      font-size: 22px;
+      font-weight: 300;
+      letter-spacing: 3px;
+      color: var(--white);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Buttons */
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .btn {
+      padding: 14px 0;
+      border: var(--border);
+      background: transparent;
+      color: var(--white);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 11px;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .btn:disabled {
+      color: #333;
+      border-color: #1a1a1a;
+      cursor: not-allowed;
+    }
+
+    .btn:not(:disabled):hover {
+      background: var(--white);
+      color: var(--black);
+    }
+
+    .btn-primary {
+      grid-column: 1 / -1;
+      background: var(--white);
+      color: var(--black);
+      font-weight: 600;
+    }
+
+    .btn-primary:not(:disabled):hover {
+      background: var(--light-gray);
+    }
+
+    .btn-primary:disabled {
+      background: #1a1a1a;
+      color: #333;
+      border-color: #1a1a1a;
+    }
+
+    .btn-save {
+      grid-column: 1 / -1;
+      border-color: #333;
+    }
+
+    /* Info line */
+    .info {
+      font-size: 9px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: #444;
+      text-align: center;
+      margin-top: 24px;
+    }
+
+    /* Segments bar */
+    .segments-wrap {
+      height: 3px;
+      background: #111;
+      border: var(--border);
+      margin-bottom: 28px;
+      display: flex;
+      gap: 1px;
+      overflow: hidden;
+    }
+
+    .segment {
+      height: 100%;
+      background: var(--white);
+      opacity: 0.6;
+      flex-shrink: 0;
+    }
+
+    /* Permission error */
+    .error-msg {
+      display: none;
+      font-size: 11px;
+      color: var(--gray);
+      letter-spacing: 1px;
+      text-align: center;
+      padding: 12px;
+      border: var(--border);
+      border-color: #2a2a2a;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="title">Recorder</div>
+  <div class="subtitle">Microphone · WAV Output</div>
+
+  <div class="waveform-wrap">
+    <span class="waveform-label">Live Input</span>
+    <canvas id="waveCanvas" width="800" height="200"></canvas>
+  </div>
+
+  <div class="segments-wrap" id="segmentsBar"></div>
+
+  <div class="status-row">
+    <div class="status">
+      <div class="dot" id="dot"></div>
+      <span id="statusText">Idle</span>
+    </div>
+    <div class="timer" id="timer">00:00.0</div>
+  </div>
+
+  <div class="controls">
+    <button class="btn btn-primary" id="btnRecord">Start Recording</button>
+    <button class="btn" id="btnPause" disabled>Pause</button>
+    <button class="btn" id="btnResume" disabled>Resume</button>
+    <button class="btn btn-save" id="btnSave" disabled>Save as .WAV</button>
+  </div>
+
+  <div class="info" id="infoLine">Click "Start Recording" to begin</div>
+  <div class="error-msg" id="errMsg">Microphone access denied. Please allow microphone permissions in your browser.</div>
+</div>
+
+<script>
+  // ── State ──────────────────────────────────────────────────────────────────
+  let audioCtx, analyser, mediaStream, mediaRecorder;
+  let chunks = [];
+  let segmentDurations = [];
+  let segmentStart = null;
+  let totalRecordedMs = 0;
+  let timerInterval = null;
+  let animFrame = null;
+  let state = 'idle'; // idle | recording | paused
+
+  const canvas = document.getElementById('waveCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // ── UI refs ────────────────────────────────────────────────────────────────
+  const dot         = document.getElementById('dot');
+  const statusText  = document.getElementById('statusText');
+  const timerEl     = document.getElementById('timer');
+  const btnRecord   = document.getElementById('btnRecord');
+  const btnPause    = document.getElementById('btnPause');
+  const btnResume   = document.getElementById('btnResume');
+  const btnSave     = document.getElementById('btnSave');
+  const infoLine    = document.getElementById('infoLine');
+  const segBar      = document.getElementById('segmentsBar');
+  const errMsg      = document.getElementById('errMsg');
+
+  // ── Timer helpers ──────────────────────────────────────────────────────────
+  function formatTime(ms) {
+    const totalTenths = Math.floor(ms / 100);
+    const tenths = totalTenths % 10;
+    const totalSec = Math.floor(ms / 1000);
+    const sec = totalSec % 60;
+    const min = Math.floor(totalSec / 60);
+    return `${String(min).padStart(2,'0')}:${String(sec).padStart(2,'0')}.${tenths}`;
+  }
+
+  function startTimer() {
+    segmentStart = Date.now();
+    timerInterval = setInterval(() => {
+      const elapsed = totalRecordedMs + (Date.now() - segmentStart);
+      timerEl.textContent = formatTime(elapsed);
+    }, 100);
+  }
+
+  function stopTimer() {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    if (segmentStart) {
+      totalRecordedMs += Date.now() - segmentStart;
+      segmentStart = null;
+    }
+  }
+
+  // ── Waveform drawing ───────────────────────────────────────────────────────
+  function drawWaveform() {
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    if (!analyser) {
+      // Flat idle line
+      ctx.strokeStyle = '#222';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, H / 2);
+      ctx.lineTo(W, H / 2);
+      ctx.stroke();
+      return;
+    }
+
+    const bufLen = analyser.fftSize;
+    const dataArr = new Uint8Array(bufLen);
+    analyser.getByteTimeDomainData(dataArr);
+
+    ctx.strokeStyle = state === 'paused' ? '#444' : '#f5f5f0';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    const sliceW = W / bufLen;
+    let x = 0;
+    for (let i = 0; i < bufLen; i++) {
+      const v = dataArr[i] / 128.0;
+      const y = (v * H) / 2;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      x += sliceW;
+    }
+    ctx.stroke();
+
+    animFrame = requestAnimationFrame(drawWaveform);
+  }
+
+  function stopDrawing() {
+    if (animFrame) { cancelAnimationFrame(animFrame); animFrame = null; }
+    // Draw flat line
+    const W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = '#222';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, H / 2);
+    ctx.lineTo(W, H / 2);
+    ctx.stroke();
+  }
+
+  // ── Segments bar ───────────────────────────────────────────────────────────
+  function addSegment(ms) {
+    segmentDurations.push(ms);
+    redrawSegments();
+  }
+
+  function redrawSegments() {
+    const total = segmentDurations.reduce((a, b) => a + b, 0) || 1;
+    segBar.innerHTML = '';
+    segmentDurations.forEach(d => {
+      const seg = document.createElement('div');
+      seg.className = 'segment';
+      seg.style.width = ((d / total) * 100) + '%';
+      segBar.appendChild(seg);
+    });
+  }
+
+  // ── WAV encoding ───────────────────────────────────────────────────────────
+  function encodeWAV(audioBuffer) {
+    const numChannels = audioBuffer.numberOfChannels;
+    const sampleRate  = audioBuffer.sampleRate;
+    const format      = 1; // PCM
+    const bitDepth    = 16;
+    const numSamples  = audioBuffer.length;
+    const dataSize    = numSamples * numChannels * (bitDepth / 8);
+    const buffer      = new ArrayBuffer(44 + dataSize);
+    const view        = new DataView(buffer);
+
+    function writeStr(offset, str) {
+      for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+    }
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, format, true);
+    view.setUint16(22, numChannels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * numChannels * (bitDepth / 8), true);
+    view.setUint16(32, numChannels * (bitDepth / 8), true);
+    view.setUint16(34, bitDepth, true);
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+
+    let offset = 44;
+    for (let i = 0; i < numSamples; i++) {
+      for (let ch = 0; ch < numChannels; ch++) {
+        const sample = Math.max(-1, Math.min(1, audioBuffer.getChannelData(ch)[i]));
+        view.setInt16(offset, sample < 0 ? sample * 0x8000 : sample * 0x7FFF, true);
+        offset += 2;
+      }
+    }
+    return new Blob([buffer], { type: 'audio/wav' });
+  }
+
+  // ── Main actions ───────────────────────────────────────────────────────────
+  async function startRecording() {
+    errMsg.style.display = 'none';
+    try {
+      mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (e) {
+      errMsg.style.display = 'block';
+      return;
+    }
+
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    analyser = audioCtx.createAnalyser();
+    analyser.fftSize = 2048;
+    const source = audioCtx.createMediaStreamSource(mediaStream);
+    source.connect(analyser);
+
+    chunks = [];
+    segmentDurations = [];
+    totalRecordedMs = 0;
+    segBar.innerHTML = '';
+
+    mediaRecorder = new MediaRecorder(mediaStream);
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) chunks.push(e.data); };
+
+    mediaRecorder.start(100);
+    state = 'recording';
+    startTimer();
+    drawWaveform();
+
+    dot.className = 'dot active';
+    statusText.textContent = 'Recording';
+    btnRecord.disabled = true;
+    btnPause.disabled = false;
+    btnResume.disabled = true;
+    btnSave.disabled = true;
+    infoLine.textContent = 'Pause at any time — resume to continue';
+  }
+
+  function pauseRecording() {
+    if (state !== 'recording') return;
+    mediaRecorder.pause();
+    const segMs = Date.now() - segmentStart;
+    stopTimer();
+    addSegment(segMs);
+    state = 'paused';
+
+    dot.className = 'dot paused';
+    statusText.textContent = 'Paused';
+    btnPause.disabled = true;
+    btnResume.disabled = false;
+    btnSave.disabled = false;
+    infoLine.textContent = 'Paused — resume or save your recording';
+  }
+
+  function resumeRecording() {
+    if (state !== 'paused') return;
+    mediaRecorder.resume();
+    state = 'recording';
+    startTimer();
+    drawWaveform();
+
+    dot.className = 'dot active';
+    statusText.textContent = 'Recording';
+    btnPause.disabled = false;
+    btnResume.disabled = true;
+    btnSave.disabled = true;
+    infoLine.textContent = 'Recording resumed';
+  }
+
+  async function saveRecording() {
+    // Stop everything
+    if (state === 'recording') {
+      const segMs = Date.now() - segmentStart;
+      addSegment(segMs);
+      stopTimer();
+    }
+
+    mediaRecorder.stop();
+    mediaStream.getTracks().forEach(t => t.stop());
+    stopDrawing();
+    analyser = null;
+
+    state = 'idle';
+    dot.className = 'dot';
+    statusText.textContent = 'Processing…';
+    btnRecord.disabled = true;
+    btnPause.disabled = true;
+    btnResume.disabled = true;
+    btnSave.disabled = true;
+    infoLine.textContent = 'Building your WAV file…';
+
+    // Wait for final data
+    await new Promise(res => setTimeout(res, 300));
+
+    const blob = new Blob(chunks, { type: 'audio/webm' });
+    const arrayBuffer = await blob.arrayBuffer();
+
+    const offlineCtx = new OfflineAudioContext(1, audioCtx.sampleRate * (totalRecordedMs / 1000 + 1), audioCtx.sampleRate);
+    const decoded = await audioCtx.decodeAudioData(arrayBuffer);
+
+    const src = offlineCtx.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offlineCtx.destination);
+    src.start();
+    const rendered = await offlineCtx.startRendering();
+    const wavBlob = encodeWAV(rendered);
+
+    const url = URL.createObjectURL(wavBlob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `recording-${new Date().toISOString().slice(0,19).replace(/[T:]/g,'-')}.wav`;
+    a.click();
+    URL.revokeObjectURL(url);
+
+    // Reset
+    timerEl.textContent = '00:00.0';
+    statusText.textContent = 'Idle';
+    infoLine.textContent = 'Saved! Click "Start Recording" for a new session';
+    btnRecord.disabled = false;
+  }
+
+  // ── Button listeners ───────────────────────────────────────────────────────
+  btnRecord.addEventListener('click', startRecording);
+  btnPause.addEventListener('click', pauseRecording);
+  btnResume.addEventListener('click', resumeRecording);
+  btnSave.addEventListener('click', saveRecording);
+
+  // Initial flat line
+  stopDrawing();
+</script>
+</body>
+</html>
